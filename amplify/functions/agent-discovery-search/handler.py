@@ -328,9 +328,11 @@ def check_agent_config_v2(force_run=False, config_id=None, user_id=None):
                 raise ValueError(f"No profile found for user: {user_id}")
             
             # Extract broad keywords for searches
-            profile_keywords = user_profile.get('keywords', [])
-            optimized_keywords = user_profile.get('optimized_keywords', [])
-            all_keywords = profile_keywords + optimized_keywords
+            # `or []`: either list can be stored as null, and None + list raised,
+            # which failed the whole discovery run for that user.
+            profile_keywords = user_profile.get('keywords') or []
+            optimized_keywords = user_profile.get('optimized_keywords') or []
+            all_keywords = list(profile_keywords) + list(optimized_keywords)
             broad_keywords = extract_broad_keywords(all_keywords, max_queries=3)
             
             if not broad_keywords:
@@ -340,7 +342,7 @@ def check_agent_config_v2(force_run=False, config_id=None, user_id=None):
             timestamp = int(datetime.now().timestamp())
             
             # Get grants surfaced from config
-            grants_surfaced = agent_config.get('grantsSurfaced', 3)
+            grants_surfaced = int(agent_config.get('grantsSurfaced') or 3)
             
             logger.info(f"🚀 Running for specific config {config_id}, user {user_id}")
             return {

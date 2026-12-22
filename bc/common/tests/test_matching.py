@@ -167,3 +167,18 @@ def test_pagination_follows_last_evaluated_key():
     ])
     assert matching._paginate(op, IndexName="x") == [1, 2, 3]
     assert op.call_args_list[1][1]["ExclusiveStartKey"] == {"k": 1}
+
+
+def test_priors_tolerate_non_string_profile_attributes():
+    """DynamoDB can hold null / bool / number here; .lower() on them used to raise."""
+    from common import matching
+    for profile in (
+        {'researcherType': None, 'expertise_level': None, 'early_investigator': None},
+        {'researcherType': 'biomedical', 'expertise_level': 3, 'early_investigator': True},
+        {},
+    ):
+        prior = matching.get_researcher_priors(profile)
+        assert 0 < prior <= 1
+    as_bool = matching.get_researcher_priors({'researcherType': 'biomedical', 'early_investigator': True})
+    as_text = matching.get_researcher_priors({'researcherType': 'biomedical', 'early_investigator': 'True'})
+    assert as_bool == as_text

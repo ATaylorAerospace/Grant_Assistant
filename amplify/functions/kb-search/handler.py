@@ -86,8 +86,11 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         
         query = arguments.get('query', '').strip()
         filters = arguments.get('filters') or {}  # Handle null filters
-        limit = arguments.get('limit', DEFAULT_LIMIT)
-        offset = arguments.get('offset', 0)
+        # `limit: null` / `offset: null` arrive as None, which broke the min/max below.
+        limit = arguments.get('limit')
+        offset = arguments.get('offset')
+        limit = DEFAULT_LIMIT if limit is None else int(limit)
+        offset = 0 if offset is None else int(offset)
         
         # Validate query
         if not query:

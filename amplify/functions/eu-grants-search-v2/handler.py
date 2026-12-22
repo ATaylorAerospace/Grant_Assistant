@@ -193,8 +193,9 @@ def lambda_handler(event, context):
         if cognito_user_id:
             logger.info(f"[EU V2] Request from Cognito user: {cognito_user_id}")
         else:
-            logger.warning("[EU V2] Request without user authentication")
-            cognito_user_id = None
+            # A search starts a Bedrock AgentCore run, so it needs a signed-in caller.
+            # The discovery Lambda invokes this handler with the owning user's identity.
+            raise PermissionError("Authentication required to start a grant search")
         
         # Extract GraphQL arguments
         arguments = event.get('arguments', {})
@@ -248,8 +249,13 @@ def handle_start_eu_grant_search_v2(arguments: Dict[str, Any], cognito_user_id: 
         
         session_id = search_input.get('sessionId')
         query = search_input.get('query')
-        filters = search_input.get('filters', {})
-        sources = search_input.get('sources', ['EU_FUNDING'])
+        if not isinstance(search_input, dict):
+            raise ValueError("Missing or invalid search input")
+        # `or`: an explicit null from the client must not reach set_default_filters.
+        filters = search_input.get('filters') or {}
+        if not isinstance(filters, dict):
+            filters = {}
+        sources = search_input.get('sources') or ['EU_FUNDING']
         
         logger.info(f"[EU V2] Starting EU grant search for session {session_id} with query: {query}")
         

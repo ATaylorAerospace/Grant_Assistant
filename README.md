@@ -172,7 +172,7 @@ This fork modernizes the original AWS sample into a maintainable application. Th
 | Area | What changed | Read more |
 |------|--------------|-----------|
 | 🧪 **Local development loop** | Three tiers — unit tests + type-check in seconds, agents on `localhost:8080` and the UI on `:3000` against a deployed backend, per-developer `ampx sandbox` with Lambda hot-swap. Harness: `bc/invoke-local.sh`; outputs: `scripts/fetch-outputs.sh` | [Local Development](#local-development) |
-| ✅ **CI on every PR** | GitHub Actions: backend `tsc`, byte-compile of every handler/agent, 97 Lambda unit tests, 125 shared-package tests (connectors, domain config, matcher goldens), Vite build. Nothing touches AWS | [Testing & CI](#testing--ci) |
+| ✅ **CI on every PR** | GitHub Actions: backend `tsc`, byte-compile of every handler/agent, 103 Lambda unit tests, 113 shared-package tests (connectors, domain config, matcher goldens), Vite build. Nothing touches AWS | [Testing & CI](#testing--ci) |
 | ⚡ **Faster deploys** | CodeBuild Docker-layer + source caching; one pinned base image and identical pip layer across agents; CRA → **Vite** (build 13 s); `scripts/deploy-ui.sh` publishes a UI change in ~2 min with no CodeBuild | [What a change needs](#local-development) |
 | 🌍 **Multiple deployments per region** | Every account-unique name (AgentCore runtimes, Guardrail, WAF, OpenSearch collection, KB bucket, CodeBuild seeder, all CloudFormation exports) is suffixed with a per-deployment id; `GROW2_IDENTIFIER` selects a stack; teardown is scoped | [Environments](#-environments--multiple-deployments) |
 | 🔒 **`dev` / `prod` hardening** | `GROW2_ENV=prod`: RETAIN on data, PITR + deletion protection on every table, Lambda log retention, no demo user | [Environments](#-environments--multiple-deployments) |
@@ -491,6 +491,8 @@ Monitor via **AWS WAF → Web ACLs → `GROW2-GraphQL-RateLimit-<deployment id>`
 User data is served only over **authenticated Cognito sessions**:
 
 - **No public API key access to user data** — the AppSync API key does not authorize the `UserProfile` (PII) or `Proposal` (user content) models. Backend agents write these models via **IAM (SigV4)**, and the React client authenticates with the Cognito user-pool token.
+- **Bedrock-backed operations are sign-in only** — starting a grant search, generating a proposal, testing prompts, triggering discovery and searching the knowledge base no longer accept the API key, and the search and proposal Lambdas refuse a request with no user identity. The `AgentConfig` model is Cognito-only as well.
+- **A proposal id cannot be reused to take over someone else's proposal** — `generateProposal` writes its record only when the id is new or already belongs to the caller.
 - **API key lifetime is 30 days** (not a year), limiting the blast radius if a key is exposed.
 - **The web client fails closed** — if there is no valid Cognito session it does **not** fall back to the API key; unauthenticated requests are rejected by AppSync.
 - **Proposal queries are identity-scoped** — the `listProposalsByUser` resolver derives the user from the authenticated identity, so a caller can only list their own proposals.
@@ -685,8 +687,8 @@ Stop it with Ctrl-C; `npx ampx sandbox delete` removes the personal stack. A san
 | Suite | Command | Count | Covers |
 |-------|---------|-------|--------|
 | Backend type-check | `npm run typecheck` | — | every `amplify/**/*.ts` (tsconfig.ci.json) |
-| Lambda unit tests | `npm test` (`scripts/test-lambdas.sh`) | 97 | the chat handler (conversation building, session listing), the discovery scheduler (per-config isolation, execution naming), and the four `kb-*` resolvers: validation, auth, user isolation, S3/Bedrock error paths — boto3 mocked |
-| Shared agent package | `python -m pytest bc/common/tests` | 125 | source connectors (mocked httpx/S3), domain-config loader, and **golden tests** that pin `common/matching.py` to the numbers the original per-agent matchers produced |
+| Lambda unit tests | `npm test` (`scripts/test-lambdas.sh`) | 103 | the proposal initiator (authentication, ownership-conditional writes), the chat handler (conversation building, session listing), the discovery scheduler (per-config isolation, execution naming), and the four `kb-*` resolvers: validation, auth, user isolation, S3/Bedrock error paths — boto3 mocked |
+| Shared agent package | `python -m pytest bc/common/tests` | 113 | source connectors (mocked httpx/S3), domain-config loader, and **golden tests** that pin `common/matching.py` to the numbers the original per-agent matchers produced |
 | Frontend build | `cd react-aws && npm run build` | — | Vite production build with a stub `amplify_outputs.json` |
 
 `.github/workflows/ci.yml` runs all of these plus a byte-compile of every handler and agent on each push and pull request. None of the jobs touch AWS or need secrets, and all of them are required checks.

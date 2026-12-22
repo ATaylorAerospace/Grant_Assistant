@@ -6,9 +6,9 @@ import outputs from '../../amplify_outputs.json';
 
 // Configure Amplify
 Amplify.configure(outputs);
-const client = generateClient({
-  authMode: 'apiKey'
-});
+// Default auth (Cognito user pool). This screen used the public API key, which
+// UserProfile no longer accepts, so the profile list failed to load.
+const client = generateClient();
 
 const AgentConfigUI = () => {
   const [config, setConfig] = useState(null);
@@ -50,8 +50,10 @@ const AgentConfigUI = () => {
 
       const result = await client.graphql({
         query: `
-          query ListUserProfiles {
-            listUserProfiles {
+          query ListUserProfiles($userId: String!) {
+            # Indexed lookup of this user's profiles. An unfiltered list returns only
+            # the first page of every user's profiles, so one's own could be missing.
+            listUserProfiles: userProfilesByUser(userId: $userId, limit: 1000) {
               items {
                 id
                 userId
@@ -64,7 +66,8 @@ const AgentConfigUI = () => {
               }
             }
           }
-        `
+        `,
+        variables: { userId: currentUserId }
       });
 
       console.log('📋 Raw GraphQL result:', result);
@@ -160,8 +163,10 @@ const AgentConfigUI = () => {
       // Try to get existing config by listing all and finding by userId
       const { data } = await client.graphql({
         query: `
-          query ListAgentConfigs {
-            listAgentConfigs {
+          query ListAgentConfigs($userId: String!) {
+            # Indexed lookup. With an unfiltered list, a config beyond the first page
+            # looked absent and saving created a duplicate config for the user.
+            listAgentConfigs: agentConfigsByUser(userId: $userId, limit: 1000) {
               items {
                 id
                 userId
@@ -178,7 +183,8 @@ const AgentConfigUI = () => {
               }
             }
           }
-        `
+        `,
+        variables: { userId }
       });
 
       console.log('📋 Raw AgentConfig response:', data);

@@ -316,6 +316,13 @@ const GrantCard = ({ grant, index, totalGrants }) => {
       const result = JSON.parse(response.data.generateProposal);
       console.log('✅ Proposal created:', result);
 
+      // The initiator reports a refused or failed start in the payload (with the
+      // proposal id), so check it instead of showing progress for a job that never ran.
+      const startStatus = String(result?.status || '').toUpperCase();
+      if (result && (result.error || startStatus === 'FAILED' || startStatus === 'BLOCKED')) {
+        throw new Error(result.message || result.error || 'Proposal generation could not be started');
+      }
+
       if (result && result.proposalId) {
         setProposalId(result.proposalId);
         setGenerationStatus('success');
