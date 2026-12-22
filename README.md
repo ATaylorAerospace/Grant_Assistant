@@ -491,6 +491,7 @@ Monitor via **AWS WAF → Web ACLs → `GROW2-GraphQL-RateLimit-<deployment id>`
 User data is served only over **authenticated Cognito sessions**:
 
 - **No public API key access to user data** — the AppSync API key does not authorize the `UserProfile` (PII) or `Proposal` (user content) models. Backend agents write these models via **IAM (SigV4)**, and the React client authenticates with the Cognito user-pool token.
+- **Profiles are owner-scoped** — a signed-in user can read and write only the `UserProfile` records whose `userId` is their own Cognito `sub`. Other users' profiles are not readable or writable through the API.
 - **Bedrock-backed operations are sign-in only** — starting a grant search, generating a proposal, testing prompts, triggering discovery and searching the knowledge base no longer accept the API key, and the search and proposal Lambdas refuse a request with no user identity. The `AgentConfig` model is Cognito-only as well.
 - **A proposal id cannot be reused to take over someone else's proposal** — `generateProposal` writes its record only when the id is new or already belongs to the caller.
 - **API key lifetime is 30 days** (not a year), limiting the blast radius if a key is exposed.
@@ -500,7 +501,7 @@ User data is served only over **authenticated Cognito sessions**:
 - **Document status events are owner-scoped** — the `updateDocumentStatus` mutation rejects a `userId` other than the caller's (so no one can publish fake "ready"/"failed" events for another user's documents) and is Cognito-only; the UI additionally ignores events for other users' documents.
 - **Proposal downloads are confined to the caller's storage prefix** — `downloadProposal` refuses any S3 key that is not under the caller's own `<user id>/` prefix, so a tampered proposal record cannot be used to fetch another user's file.
 
-> ℹ️ Model-level owner-scoping (`allow.owner()`) for auto-generated queries is a planned follow-up; today, cross-user isolation for proposals is enforced in the resolver layer.
+> ℹ️ `UserProfile` is owner-scoped at the model level. `Proposal` and `AgentConfig` are not yet: any signed-in user can still reach them through the auto-generated queries, and cross-user isolation for proposals is enforced in the resolver layer. Owner-scoping those two is a planned follow-up.
 
 ### Vulnerability Scanning
 

@@ -77,9 +77,12 @@ const schema = a
         last_updated: a.string(),
         orcid_id: a.string(),
       })
-      // PII model: Cognito-authenticated frontend and IAM-authenticated agents only.
-      // publicApiKey removed so the shipped API key cannot read/write user profiles.
-      .authorization((allow) => [allow.authenticated()])
+      // PII model, owner-scoped: a signed-in user can read and write only the
+      // profiles whose `userId` equals their own Cognito `sub`. A plain
+      // allow.authenticated() rule let any signed-in user read or change every
+      // user's profile through the API. Backend callers are unaffected: the agents
+      // read the table directly, and the discovery Lambda calls the API with IAM.
+      .authorization((allow) => [allow.ownerDefinedIn('userId').identityClaim('sub')])
       // userId index so the grants-search agents look up a user's profiles with one
       // indexed query instead of scanning the whole table on every search.
       .secondaryIndexes((index) => [
