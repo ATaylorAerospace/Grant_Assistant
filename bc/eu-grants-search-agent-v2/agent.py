@@ -227,15 +227,25 @@ def invoke(payload):
                     'totalSteps': 4
                 }, search_event_table, cognito_user_id)
                 
+                written = 0
                 for i, grant in enumerate(scored_grants):
                     logger.info(f"[EU V2] 📝 Writing grant {i+1}/{len(scored_grants)}: {grant.get('grantId')}")
-                    write_eu_grant_record(session_id, grant, eu_grant_records_table, cognito_user_id)
+                    # One record that cannot be saved must not abort the whole search.
+                    try:
+                        if write_eu_grant_record(session_id, grant, eu_grant_records_table, cognito_user_id):
+                            written += 1
+                    except Exception as write_error:
+                        logger.error(f"[EU V2] ❌ Could not save grant {grant.get('grantId')}: {write_error}")
                     
                     if i % 5 == 0:  # Every 5 grants
                         # nosemgrep: arbitrary-sleep - Intentional: Rate limiting for DynamoDB writes
                         time.sleep(0.1)
                 
-                logger.info(f"[EU V2] ✅ Wrote {len(scored_grants)} grants to DynamoDB")
+                logger.info(f"[EU V2] ✅ Wrote {written} of {len(scored_grants)} grants to DynamoDB")
+                if scored_grants and written == 0:
+                    # Reporting "search complete" with nothing saved shows an empty result
+                    # list with no explanation; surface it as an error instead.
+                    raise RuntimeError(f"None of the {len(scored_grants)} grants found could be saved")
                 
                 # Log top results summary for easy debugging
                 top5 = sorted(scored_grants, key=lambda g: g.get('relevanceScore', 0), reverse=True)[:5]
@@ -250,8 +260,8 @@ def invoke(payload):
                 # ============================================================
                 logger.info(f"[EU V2] ========== STEP 4: PUBLISHING COMPLETION EVENT ==========")
                 publish_search_event(session_id, 'SEARCH_COMPLETE', {
-                    'message': f'Search complete - found {len(scored_grants)} grants',
-                    'totalGrants': len(scored_grants),
+                    'message': f'Search complete - found {written} grants',
+                    'totalGrants': written,
                     'step': 4,
                     'totalSteps': 4
                 }, search_event_table, cognito_user_id)
@@ -315,8 +325,18 @@ convert_eu_grant_to_ui_format = EuFundingPortalSource.to_ui_format
 # DYNAMODB FUNCTIONS - Agent writes directly via AppSync
 # ============================================================================
 
-def write_eu_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_user_id: str = None):
-    """Write EuGrantRecord via AppSync mutation"""
+def _to_float(value: Any):
+    """Number as float, or None when missing or not numeric (e.g. "Contact programme")."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(str(value).replace('$', '').replace(',', '').strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def write_eu_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_user_id: str = None) -> bool:
+    """Write EuGrantRecord via AppSync mutation. Returns True when the record was persisted."""
     try:
         if not appsync_client:
             logger.error("[EU V2] ❌ AppSync client not available, cannot write EuGrantRecord")
@@ -331,7 +351,7 @@ def write_eu_grant_record(session_id: str, grant: Dict[str, Any], table, cognito
             "grantId": grant['grantId'],
             "title": grant['title'],
             "agency": grant.get('agency', ''),
-            "amount": float(grant.get('amount', 0)) if grant.get('amount') else None,
+            "amount": _to_float(grant.get('amount')) or None,
             "deadline": grant.get('deadline', ''),
             "description": grant.get('description', ''),
             "eligibility": grant.get('eligibility', ''),
@@ -356,6 +376,7 @@ def write_eu_grant_record(session_id: str, grant: Dict[str, Any], table, cognito
             # Surface the failure instead of swallowing it — previously the return
             # value was ignored, so rejected mutations looked like successes.
             logger.error(f"[EU V2] ❌ create_eu_grant_record returned failure for grantId={grant['grantId']}; record not persisted")
+        return bool(created)
 
     except Exception as e:
         logger.error(f"[EU V2] ❌ Error writing EuGrantRecord: {str(e)}")

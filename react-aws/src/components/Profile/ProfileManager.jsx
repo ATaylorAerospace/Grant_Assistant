@@ -230,8 +230,10 @@ const ProfileManager = () => {
       try {
         const { data } = await client.graphql({
           query: `
-            query ListUserProfiles {
-              listUserProfiles {
+            query ListUserProfiles($userId: String!) {
+              # Indexed lookup of this user's profiles (an unfiltered list returns
+              # only the first page of every user's profiles).
+              listUserProfiles: userProfilesByUser(userId: $userId, limit: 1000) {
                 items {
                   id
                   userId
@@ -251,7 +253,8 @@ const ProfileManager = () => {
                 }
               }
             }
-          `
+          `,
+          variables: { userId }
         });
 
         const profiles = data.listUserProfiles.items;

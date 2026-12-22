@@ -219,7 +219,7 @@ const schema = a
         createdAt: a.datetime(),
         updatedAt: a.datetime(),
       })
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
+      .authorization((allow) => [allow.authenticated()])
       .secondaryIndexes((index) => [
         index('userId').queryField('agentConfigsByUser'),
       ]),
@@ -259,6 +259,9 @@ const schema = a
         index('userId').sortKeys(['uploadDate']).queryField('listDocumentsByDate'),
       ]),
 
+    // The operations below run Lambdas that invoke Bedrock or act on a user's data.
+    // They are Cognito-only: the public API key ships in the web bundle, and the
+    // UI and the backend (IAM) never call them with it.
     // GraphQL Mutations
     // V2: AgentCore-native async search (no SQS, no processor Lambda)
     startGrantSearchV2: a
@@ -268,7 +271,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(grantsSearchV2))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     startEuGrantSearchV2: a
       .mutation()
@@ -277,7 +280,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(euGrantsSearchV2))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     // Agent Discovery Mutations
     triggerAgentDiscovery: a
@@ -287,7 +290,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(agentDiscoverySearch))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     processAgentDiscoveryUpdate: a
       .mutation()
@@ -296,7 +299,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(agentDiscoveryUpdate))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     // S3 Bucket Operations
     listDiscoveryResults: a
@@ -475,7 +478,7 @@ const schema = a
       })
       .returns(a.ref('SearchResponse'))
       .handler(a.handler.function(kbSearch))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     // Knowledge Base Document Management - custom types and operations
 
@@ -586,7 +589,7 @@ const schema = a
       .query()
       .returns(a.json())
       .handler(a.handler.function(promptManager))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     getPrompt: a
       .query()
@@ -595,7 +598,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(promptManager))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     testPrompt: a
       .query()
@@ -605,7 +608,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(promptManager))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     // Proposal Generation - AgentCore Native (No SQS)
     generateProposal: a
@@ -615,7 +618,7 @@ const schema = a
       })
       .returns(a.json())
       .handler(a.handler.function(proposalGenerationAgentcore))
-      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()]),
+      .authorization((allow) => [allow.authenticated()]),
 
     // Proposal Queries
     listProposalsByUser: a

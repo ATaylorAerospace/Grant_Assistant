@@ -240,14 +240,16 @@ def extract_grant_features(grant: Dict[str, Any]) -> Dict[str, bool]:
 
 def get_researcher_priors(profile: Dict[str, Any]) -> float:
     cfg = domain_config.matching()
-    researcher_type = profile.get('researcherType', '').lower()
-    expertise_level = profile.get('expertise_level', '').lower()
+    # Profile attributes can be stored as null, booleans or numbers. Calling .lower()
+    # on those raised for every grant, which silently disabled profile matching.
+    researcher_type = str(profile.get('researcherType') or '').lower()
+    expertise_level = str(profile.get('expertise_level') or '').lower()
 
     priors = cfg['researcherPriors']
     base_prior = priors.get(researcher_type, priors.get('default', 0.10))
     multipliers = cfg['expertiseMultipliers']
     multiplier = multipliers.get(expertise_level, multipliers.get('default', 1.0))
-    if profile.get('early_investigator', '').lower() == 'true':
+    if str(profile.get('early_investigator') or '').lower() == 'true':
         multiplier *= cfg.get('earlyInvestigatorMultiplier', 1.0)
     return min(base_prior * multiplier, cfg.get('priorCap', 0.30))
 

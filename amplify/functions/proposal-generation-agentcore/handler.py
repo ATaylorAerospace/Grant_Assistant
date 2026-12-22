@@ -29,6 +29,7 @@ import json
 import os
 import uuid
 import boto3
+from botocore.exceptions import ClientError
 from datetime import datetime, timedelta
 from typing import Dict, Any
 from decimal import Decimal
@@ -166,6 +167,7 @@ def lambda_handler(event, context):
         }
     }
     """
+    cognito_user_id = None
     try:
         logger.info(f"[Proposal Agent] Initiator invoked with event: {json.dumps(event)}")
         
@@ -176,8 +178,9 @@ def lambda_handler(event, context):
         if cognito_user_id:
             logger.info(f"[Proposal Agent] Request from Cognito user: {cognito_user_id}")
         else:
-            logger.warning("[Proposal Agent] Request without user authentication")
-            cognito_user_id = None
+            # Generation runs Bedrock and writes a proposal owned by the caller, so
+            # it needs a signed-in user.
+            raise PermissionError("Authentication required to generate a proposal")
         
         # Extract GraphQL arguments
         arguments = event.get('arguments', {})
@@ -207,7 +210,7 @@ def lambda_handler(event, context):
         
         # Write error to DynamoDB
         try:
-            write_proposal_status(proposal_id, 'failed', {'error': str(e)})
+            write_proposal_status(proposal_id, 'FAILED', {'error': str(e)}, owner_id=cognito_user_id)
         except Exception as write_error:
             logger.error(f"[Proposal Agent] Failed to write error status to DynamoDB: {write_error}")
         
@@ -225,10 +228,15 @@ def handle_generate_proposal(arguments: Dict[str, Any], cognito_user_id: str = N
         else:
             proposal_input = input_data
         
+        if not isinstance(proposal_input, dict):
+            raise ValueError("Missing or invalid proposal input")
+
         proposal_id = proposal_input.get('proposalId')
         grant_id = proposal_input.get('grantId')
-        grant_info = proposal_input.get('grantInfo', {})
-        selected_documents = proposal_input.get('selectedDocuments', [])
+        grant_info = proposal_input.get('grantInfo') or {}
+        if not isinstance(grant_info, dict):
+            grant_info = {}
+        selected_documents = proposal_input.get('selectedDocuments') or []
         
         logger.info(f"[Proposal Agent] Starting proposal generation for {proposal_id}")
         logger.info(f"[Proposal Agent] Grant ID: {grant_id}")
@@ -242,7 +250,7 @@ def handle_generate_proposal(arguments: Dict[str, Any], cognito_user_id: str = N
         # Pre-screen user-provided grant info with guardrail
         # Only screen the grant info text, not uploaded documents (to avoid false positives)
         if GUARDRAIL_ID and GUARDRAIL_VERSION:
-            screen_text = grant_info.get('title', '') + ' ' + grant_info.get('description', '')
+            screen_text = str(grant_info.get('title') or '') + ' ' + str(grant_info.get('description') or '')
             if screen_text.strip():
                 bedrock_runtime = _get_bedrock_runtime()
                 guardrail_response = bedrock_runtime.apply_guardrail(
@@ -269,8 +277,26 @@ def handle_generate_proposal(arguments: Dict[str, Any], cognito_user_id: str = N
             grant_info=grant_info
         )
         
-        # Save to DynamoDB
-        table.put_item(Item=status_record)
+        # Save to DynamoDB. proposalId is chosen by the client, so only write when
+        # the id is new or already belongs to this user; an unconditional put let a
+        # caller overwrite (and take ownership of) another user's proposal.
+        try:
+            table.put_item(
+                Item=status_record,
+                ConditionExpression='attribute_not_exists(id) OR userId = :uid',
+                ExpressionAttributeValues={':uid': cognito_user_id}
+            )
+        except ClientError as put_error:
+            if put_error.response.get('Error', {}).get('Code') == 'ConditionalCheckFailedException':
+                logger.warning(f"[Proposal Agent] Refused to overwrite proposal {proposal_id} owned by another user")
+                return {
+                    "proposalId": proposal_id,
+                    "status": "FAILED",
+                    "timestamp": datetime.utcnow().isoformat() + "Z",
+                    "error": "A proposal with this id already exists",
+                    "message": "Proposal generation failed: a proposal with this id already exists"
+                }
+            raise
         logger.info(f"[Proposal Agent] Created proposal status record for {proposal_id}")
         
         # Call AgentCore Runtime directly
@@ -372,7 +398,7 @@ def handle_generate_proposal(arguments: Dict[str, Any], cognito_user_id: str = N
         
         # Write error to DynamoDB
         try:
-            write_proposal_status(proposal_id, 'failed', {'error': str(e)})
+            write_proposal_status(proposal_id, 'FAILED', {'error': str(e)}, owner_id=cognito_user_id)
         except Exception as write_error:
             logger.error(f"[Proposal Agent] Failed to write error status to DynamoDB: {write_error}")
         
@@ -392,7 +418,7 @@ def create_proposal_status_record(
         "id": proposal_id,
         "userId": user_id,
         "grantId": grant_id,
-        "status": "processing",
+        "status": "PROCESSING",  # the Proposal model's enum and the UI use upper case
         "progress": 0,
         "currentStep": "Initializing",
         "metadata": json.dumps({
@@ -404,8 +430,16 @@ def create_proposal_status_record(
         "ttl": ttl_timestamp
     }
 
-def write_proposal_status(proposal_id: str, status: str, progress_data: Dict[str, Any]):
-    """Write proposal status to DynamoDB"""
+def write_proposal_status(proposal_id: str, status: str, progress_data: Dict[str, Any], owner_id: str = None):
+    """Write proposal status to DynamoDB.
+
+    Only an existing record owned by `owner_id` is updated: an unconditional update
+    created ownerless stub records for unknown ids and could mark another user's
+    proposal as failed.
+    """
+    if not owner_id or not proposal_id or proposal_id == 'unknown':
+        logger.info("[Proposal Agent] No owned proposal record to update")
+        return
     try:
         timestamp = datetime.utcnow().isoformat() + 'Z'
         
@@ -417,13 +451,16 @@ def write_proposal_status(proposal_id: str, status: str, progress_data: Dict[str
         }
         
         if 'error' in progress_data:
-            update_expr += ', #error = :error'
+            # errorMessage is the field the Proposal model and the UI read.
+            update_expr += ', #error = :error, errorMessage = :error'
             expr_attr_names['#error'] = 'error'
             expr_attr_values[':error'] = progress_data['error']
-        
+
+        expr_attr_values[':owner'] = owner_id
         table.update_item(
             Key={'id': proposal_id},
             UpdateExpression=update_expr,
+            ConditionExpression='userId = :owner',
             ExpressionAttributeNames=expr_attr_names,
             ExpressionAttributeValues=expr_attr_values
         )

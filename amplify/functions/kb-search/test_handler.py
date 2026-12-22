@@ -237,3 +237,18 @@ class TestLambdaHandler:
         mock_bedrock.retrieve.side_effect = RuntimeError('throttled')
         with pytest.raises(Exception, match='Search failed: throttled'):
             handler.lambda_handler(_event(query='ai'), None)
+
+
+class TestNullPagination:
+    """`limit: null` / `offset: null` arrive as None and must fall back to defaults."""
+
+    @patch('handler.bedrock_agent_runtime')
+    @patch('handler.dynamodb')
+    def test_null_limit_and_offset(self, mock_dynamodb, mock_bedrock):
+        mock_bedrock.retrieve.return_value = {'retrievalResults': []}
+        event = {
+            'identity': {'claims': {'sub': 'user-1', 'email': 'u@example.com'}},
+            'arguments': {'query': 'thermal transport', 'limit': None, 'offset': None},
+        }
+        result = handler.lambda_handler(event, None)
+        assert result['limit'] == handler.DEFAULT_LIMIT and result['offset'] == 0

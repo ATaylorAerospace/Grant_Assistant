@@ -259,16 +259,26 @@ def invoke(payload):
                 }, search_event_table, cognito_user_id)
                 
                 # 3. Write grants to DynamoDB AND AppSync
+                written = 0
                 for i, grant in enumerate(scored_grants):
                     logger.info(f"[V2] 📝 Writing grant {i+1}/{len(scored_grants)}: {grant.get('grantId')}")
-                    write_grant_record(session_id, grant, grant_records_table, cognito_user_id)
+                    # One record that cannot be saved must not abort the whole search.
+                    try:
+                        if write_grant_record(session_id, grant, grant_records_table, cognito_user_id):
+                            written += 1
+                    except Exception as write_error:
+                        logger.error(f"[V2] ❌ Could not save grant {grant.get('grantId')}: {write_error}")
                     
                     # Small delay for smooth progress updates
                     if i % 5 == 0:  # Every 5 grants
                         # nosemgrep: arbitrary-sleep - Intentional: Rate limiting for DynamoDB writes
                         time.sleep(0.1)
                 
-                logger.info(f"[V2] ✅ Wrote {len(scored_grants)} grants to DynamoDB")
+                logger.info(f"[V2] ✅ Wrote {written} of {len(scored_grants)} grants to DynamoDB")
+                if scored_grants and written == 0:
+                    # Reporting "search complete" with nothing saved shows an empty result
+                    # list with no explanation; surface it as an error instead.
+                    raise RuntimeError(f"None of the {len(scored_grants)} grants found could be saved")
                 
                 # Log top results summary for easy debugging
                 top5 = sorted(scored_grants, key=lambda g: g.get('relevanceScore', 0), reverse=True)[:5]
@@ -283,8 +293,8 @@ def invoke(payload):
                 # ============================================================
                 logger.info(f"[V2] ========== STEP 4: PUBLISHING COMPLETION EVENT ==========")
                 publish_search_event(session_id, 'SEARCH_COMPLETE', {
-                    'message': f'Search complete - found {len(scored_grants)} grants',
-                    'totalGrants': len(scored_grants),
+                    'message': f'Search complete - found {written} grants',
+                    'totalGrants': written,
                     'step': 4,
                     'totalSteps': 4
                 }, search_event_table, cognito_user_id)
@@ -334,12 +344,24 @@ def invoke(payload):
 # DYNAMODB FUNCTIONS - Agent writes directly (no processor Lambda)
 # ============================================================================
 
-def write_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_user_id: str = None):
-    """Write GrantRecord via AppSync mutation (which writes to DynamoDB and triggers subscriptions)"""
+def _to_float(value: Any):
+    """Number as float, or None when missing or not numeric (e.g. "Contact programme")."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(str(value).replace('$', '').replace(',', '').strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def write_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_user_id: str = None) -> bool:
+    """Write GrantRecord via AppSync mutation (which writes to DynamoDB and triggers subscriptions).
+
+    Returns True when the record was persisted."""
     try:
         if not appsync_client:
             logger.error("[V2] AppSync client not available, cannot write GrantRecord")
-            return
+            return False
         
         # Log what we received
         logger.info(f"[V2] 🔍 Grant object keys: {list(grant.keys())}")
@@ -351,7 +373,7 @@ def write_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_us
             "grantId": grant['grantId'],
             "title": grant['title'],
             "agency": grant.get('agency', ''),
-            "amount": float(grant.get('amount', 0)),
+            "amount": _to_float(grant.get('amount')) or 0.0,
             "deadline": grant.get('deadline', ''),
             "description": grant.get('description', ''),
             "eligibility": grant.get('eligibility', ''),
@@ -369,9 +391,14 @@ def write_grant_record(session_id: str, grant: Dict[str, Any], table, cognito_us
         logger.info(f"[V2] 🔍 Record being sent - agency: {record['agency']}, amount: {record['amount']}, description length: {len(record['description'])}")
         
         # Call AppSync mutation (which writes to DDB and triggers subscription)
-        appsync_client.create_grant_record(record)
-        logger.info(f"[V2] Created GrantRecord via AppSync: {grant['grantId']}")
-        
+        created = bool(appsync_client.create_grant_record(record))
+        if created:
+            logger.info(f"[V2] Created GrantRecord via AppSync: {grant['grantId']}")
+        else:
+            # The client returns False for a rejected mutation; this used to be ignored.
+            logger.error(f"[V2] ❌ create_grant_record failed for grantId={grant['grantId']}; record not persisted")
+        return created
+
     except Exception as e:
         logger.error(f"[V2] Error writing GrantRecord: {str(e)}")
         raise

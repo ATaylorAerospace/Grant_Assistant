@@ -129,11 +129,14 @@ def handler(event, context):
         
         time_interval = 24  # Default
         if config_data and config_data.get('getAgentConfig'):
-            time_interval = int(config_data['getAgentConfig'].get('timeInterval', 24))
+            # timeInterval can be stored as null; int(None) failed the whole update, so
+            # lastRun was never stamped and the scheduler re-ran discovery every hour.
+            time_interval = int(config_data['getAgentConfig'].get('timeInterval') or 24)
         
         # Update AgentConfig with lastRun and nextRun timestamps
         from datetime import timedelta
-        current_time_dt = datetime.now()
+        from datetime import timezone
+        current_time_dt = datetime.now(timezone.utc).replace(tzinfo=None)  # UTC, formatted with a Z below
         current_time = current_time_dt.strftime('%Y-%m-%dT%H:%M:%S.%fZ')
         next_run_dt = current_time_dt + timedelta(hours=time_interval)
         next_run = next_run_dt.strftime('%Y-%m-%dT%H:%M:%S.%fZ')
@@ -176,48 +179,11 @@ def handler(event, context):
         
         logger.info("AgentConfig updated successfully")
         
-        # Create AgentDiscoveryResult record
-        discovery_result_mutation = """
-        mutation CreateAgentDiscoveryResult($input: CreateAgentDiscoveryResultInput!) {
-          createAgentDiscoveryResult(input: $input) {
-            id
-            configId
-            sessionId
-            executionTime
-            grantsFound
-            topGrants
-          }
-        }
-        """
-        
-        # Prepare top grants data (limit to grants_surfaced)
+        # Results are stored in S3 by the consolidate step. The AgentDiscoveryResult
+        # model was removed from the schema, so the mutation that used to run here
+        # failed on every execution; it is no longer sent.
         top_grants = search_results[:grants_surfaced] if search_results else []
-        
-        discovery_input = {
-            'configId': config_id,
-            'sessionId': session_id,
-            'profileId': profile_id,
-            'executionTime': current_time,
-            'grantsFound': len(search_results),
-            'grantsSurfaced': len(top_grants),
-            'topGrants': json.dumps(top_grants),
-            'searchQuery': event.get('searchQuery', ''),
-            'status': 'COMPLETED'
-        }
-        
-        logger.info(f"Creating AgentDiscoveryResult record for session {session_id}")
-        
-        # IAM AUTH MIGRATION: Use IAM auth for mutation
-        try:
-            result_data = call_appsync_iam(
-                graphql_endpoint,
-                discovery_result_mutation,
-                {'input': discovery_input}
-            )
-            logger.info("AgentDiscoveryResult created successfully")
-        except Exception as e:
-            logger.warning(f"Failed to create AgentDiscoveryResult: {str(e)}")
-        
+
         # Return summary
         return {
             'statusCode': 200,
