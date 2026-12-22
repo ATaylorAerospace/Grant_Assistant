@@ -156,10 +156,11 @@ def fetch_user_profile(user_id):
     appsync_config = get_appsync_config()
     graphql_endpoint = appsync_config['endpoint']
     
-    # Query by userId attribute using filter (since there's no secondary index)
+    # Indexed lookup by userId. A filtered list applies the filter after reading one
+    # page of every user's profiles, so a profile beyond that page was not found.
     query = """
     query ListUserProfiles($userId: String!) {
-      listUserProfiles(filter: {userId: {eq: $userId}}) {
+      listUserProfiles: userProfilesByUser(userId: $userId, limit: 1000) {
         items {
           id
           userId
@@ -184,10 +185,12 @@ def fetch_user_profile(user_id):
         logger.warning(f"No profile found for userId: {user_id}")
         return None
     
+    # Prefer the profile the user marked active, as the search agents do.
+    active = [item for item in items if item.get('isActive')]
     if len(items) > 1:
-        logger.warning(f"Multiple profiles found for userId {user_id}, using first one")
-    
-    return items[0]
+        logger.warning(f"Multiple profiles found for userId {user_id}, using the {'active' if active else 'first'} one")
+
+    return (active or items)[0]
 
 def handler(event, context):
     """

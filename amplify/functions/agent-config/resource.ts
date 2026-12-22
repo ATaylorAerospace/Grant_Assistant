@@ -26,7 +26,7 @@ export const agentConfig = defineFunction(
     }));
 
     const fn = new lambda.Function(scope, 'AgentConfigFunction', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,  // Node.js 22 is deprecated in Lambda on May 30, 2027
       handler: 'handler.handler',
       code: lambda.Code.fromAsset('amplify/functions/agent-config'),
       timeout: Duration.seconds(30),

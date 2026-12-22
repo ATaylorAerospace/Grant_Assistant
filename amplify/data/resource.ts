@@ -77,9 +77,12 @@ const schema = a
         last_updated: a.string(),
         orcid_id: a.string(),
       })
-      // PII model: Cognito-authenticated frontend and IAM-authenticated agents only.
-      // publicApiKey removed so the shipped API key cannot read/write user profiles.
-      .authorization((allow) => [allow.authenticated()])
+      // PII model, owner-scoped: a signed-in user can read and write only the
+      // profiles whose `userId` equals their own Cognito `sub`. A plain
+      // allow.authenticated() rule let any signed-in user read or change every
+      // user's profile through the API. Backend callers are unaffected: the agents
+      // read the table directly, and the discovery Lambda calls the API with IAM.
+      .authorization((allow) => [allow.ownerDefinedIn('userId').identityClaim('sub')])
       // userId index so the grants-search agents look up a user's profiles with one
       // indexed query instead of scanning the whole table on every search.
       .secondaryIndexes((index) => [
@@ -101,12 +104,13 @@ const schema = a
         errorMessage: a.string(),
         completedAt: a.datetime(),
       })
-      // User-content model: Cognito-authenticated frontend and IAM-authenticated
-      // agents only. publicApiKey removed so the shipped API key cannot read/write
-      // proposals. Cross-user read protection is enforced in the proposals-query
-      // resolver, which scopes to the caller's identity.
+      // User content, owner-scoped: a signed-in user can reach only proposals whose
+      // `userId` is their own Cognito `sub`. The app itself does not use these
+      // auto-generated operations (the UI lists through the proposals-query
+      // resolver and the agent writes the table directly), so this only closes
+      // direct API access to other users' proposals.
       .authorization((allow) => [
-        allow.authenticated(),
+        allow.ownerDefinedIn('userId').identityClaim('sub'),
       ])
       .secondaryIndexes((index) => [
         index('userId').queryField('proposalsByUser'),
@@ -219,7 +223,10 @@ const schema = a
         createdAt: a.datetime(),
         updatedAt: a.datetime(),
       })
-      .authorization((allow) => [allow.authenticated()])
+      // Owner-scoped: a signed-in user can read and change only their own config.
+      // Otherwise any user could switch on, retarget or delete another user's
+      // scheduled discovery. The discovery Lambdas call the API with IAM.
+      .authorization((allow) => [allow.ownerDefinedIn('userId').identityClaim('sub')])
       .secondaryIndexes((index) => [
         index('userId').queryField('agentConfigsByUser'),
       ]),
@@ -560,8 +567,9 @@ const schema = a
         s3Key: a.string(),
       })
       .identifier(['proposalId', 'sectionId'])
+      // Owner-scoped (was any signed-in user). Not used by the app today.
       .authorization((allow) => [
-        allow.authenticated().to(['read', 'create', 'update', 'delete']),
+        allow.owner().to(['read', 'create', 'update', 'delete']),
       ])
       .secondaryIndexes((index) => [
         index('proposalId').sortKeys(['version']).queryField('contentByVersion'),
@@ -578,8 +586,9 @@ const schema = a
         createdAt: a.datetime().required(),
       })
       .identifier(['proposalId', 'version'])
+      // Owner-scoped (was any signed-in user). Not used by the app today.
       .authorization((allow) => [
-        allow.authenticated().to(['read', 'create']),
+        allow.ownerDefinedIn('userId').identityClaim('sub').to(['read', 'create']),
       ]),
 
     // GraphQL Queries - V1 grant details queries removed (use V2 search instead)

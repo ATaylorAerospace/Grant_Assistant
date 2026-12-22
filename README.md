@@ -15,7 +15,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://python.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Amplify%20Gen2-3178C6?logo=typescript&logoColor=white)](https://typescriptlang.org)
-[![Node.js](https://img.shields.io/badge/Node.js-22.x-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/Node.js-24.x-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock%20AgentCore-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/bedrock/)
 [![Claude](https://img.shields.io/badge/Claude-Opus%205.5%20%7C%20Sonnet%205.5-D97757)](https://www.anthropic.com)
 [![React](https://img.shields.io/badge/React-18%20%2B%20Vite-61DAFB?logo=react&logoColor=white)](https://react.dev)
@@ -73,7 +73,7 @@ flowchart TB
         GUARD["🚧 Bedrock Guardrail<br/>Prompt-Injection"]:::sec
     end
 
-    subgraph COMPUTE["<b>⚙️ Compute — Lambda (Python 3.14 &#47; Node.js 22)</b>"]
+    subgraph COMPUTE["<b>⚙️ Compute — Lambda (Python 3.14 &#47; Node.js 24)</b>"]
         direction LR
         FN_CHAT["💬 Chat Handler"]:::fn
         FN_SEARCH["🔎 Grants Search"]:::fn
@@ -373,7 +373,7 @@ Grant_Assistant/
 ├── amplify/                  # AWS Amplify Gen2 backend (TypeScript CDK)
 │   ├── auth/                 # Cognito authentication configuration
 │   ├── data/                 # GraphQL schema and DynamoDB table definitions
-│   ├── functions/            # Lambda implementations (Python 3.14 / Node.js 22) + test_handler.py suites
+│   ├── functions/            # Lambda implementations (Python 3.14 / Node.js 24) + test_handler.py suites
 │   ├── custom/               # Custom CDK stacks (AgentCore, OpenSearch, prompts, seeder)
 │   │   └── deployment.ts     # Per-deployment id + dev/prod config used by every stack
 │   └── backend.ts            # Main backend configuration entry point
@@ -394,7 +394,7 @@ Grant_Assistant/
 
 | Path | Description |
 |------|-------------|
-| `amplify/functions/` | Grants search, KB management, proposal generation, chat handler — app functions on **Python 3.14**, agent-config on **Node.js 22** |
+| `amplify/functions/` | Grants search, KB management, proposal generation, chat handler — app functions on **Python 3.14**, agent-config on **Node.js 24** |
 | `amplify/custom/agentcore-stack.ts` | Five AgentCore agents with least-privilege IAM and AgentCore log-group scoping |
 | `bc/` | AgentCore agent runtime code (proposal generation, evaluator, converters) |
 | `bc/common/sources/` | The only code that talks to external grant databases; add a connector here to add a source — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
@@ -491,6 +491,7 @@ Monitor via **AWS WAF → Web ACLs → `GROW2-GraphQL-RateLimit-<deployment id>`
 User data is served only over **authenticated Cognito sessions**:
 
 - **No public API key access to user data** — the AppSync API key does not authorize the `UserProfile` (PII) or `Proposal` (user content) models. Backend agents write these models via **IAM (SigV4)**, and the React client authenticates with the Cognito user-pool token.
+- **User data is owner-scoped** — a signed-in user can read and write only the `UserProfile`, `Proposal` and `AgentConfig` records whose `userId` is their own Cognito `sub`. Other users' records are not reachable through the API.
 - **Bedrock-backed operations are sign-in only** — starting a grant search, generating a proposal, testing prompts, triggering discovery and searching the knowledge base no longer accept the API key, and the search and proposal Lambdas refuse a request with no user identity. The `AgentConfig` model is Cognito-only as well.
 - **A proposal id cannot be reused to take over someone else's proposal** — `generateProposal` writes its record only when the id is new or already belongs to the caller.
 - **API key lifetime is 30 days** (not a year), limiting the blast radius if a key is exposed.
@@ -500,7 +501,7 @@ User data is served only over **authenticated Cognito sessions**:
 - **Document status events are owner-scoped** — the `updateDocumentStatus` mutation rejects a `userId` other than the caller's (so no one can publish fake "ready"/"failed" events for another user's documents) and is Cognito-only; the UI additionally ignores events for other users' documents.
 - **Proposal downloads are confined to the caller's storage prefix** — `downloadProposal` refuses any S3 key that is not under the caller's own `<user id>/` prefix, so a tampered proposal record cannot be used to fetch another user's file.
 
-> ℹ️ Model-level owner-scoping (`allow.owner()`) for auto-generated queries is a planned follow-up; today, cross-user isolation for proposals is enforced in the resolver layer.
+> ℹ️ Search results (`GrantRecord`, `EuGrantRecord`, `SearchEvent`) are keyed by search session rather than by user and are not owner-scoped; they hold public grant listings and expire after three days.
 
 ### Vulnerability Scanning
 

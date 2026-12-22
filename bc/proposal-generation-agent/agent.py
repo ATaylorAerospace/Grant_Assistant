@@ -570,13 +570,11 @@ def update_proposal_status(proposal_id: str, status: str, progress_data: Dict[st
         
         logger.info(f"[Proposal Agent] Updated proposal status: {proposal_id} -> {status} (progress: {progress_percentage}%)")
         
-        # Also publish to AppSync if available
-        if appsync_client:
-            try:
-                appsync_client.publish_proposal_update(proposal_id, status, progress_data)
-            except Exception as e:
-                logger.error(f"[Proposal Agent] Failed to publish to AppSync: {e}")
-        
+        # The UI reads proposal status from the table through the proposals-query
+        # resolver. A call to appsync_client.publish_proposal_update used to follow
+        # here, but that method does not exist, so it logged an error on every
+        # status update.
+
     except Exception as e:
         logger.error(f"[Proposal Agent] Error updating proposal status: {str(e)}")
 
