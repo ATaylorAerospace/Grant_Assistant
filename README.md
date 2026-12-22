@@ -15,7 +15,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://python.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Amplify%20Gen2-3178C6?logo=typescript&logoColor=white)](https://typescriptlang.org)
-[![Node.js](https://img.shields.io/badge/Node.js-22.x-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/Node.js-24.x-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock%20AgentCore-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/bedrock/)
 [![Claude](https://img.shields.io/badge/Claude-Opus%205.5%20%7C%20Sonnet%205.5-D97757)](https://www.anthropic.com)
 [![React](https://img.shields.io/badge/React-18%20%2B%20Vite-61DAFB?logo=react&logoColor=white)](https://react.dev)
@@ -73,7 +73,7 @@ flowchart TB
         GUARD["🚧 Bedrock Guardrail<br/>Prompt-Injection"]:::sec
     end
 
-    subgraph COMPUTE["<b>⚙️ Compute — Lambda (Python 3.14 &#47; Node.js 22)</b>"]
+    subgraph COMPUTE["<b>⚙️ Compute — Lambda (Python 3.14 &#47; Node.js 24)</b>"]
         direction LR
         FN_CHAT["💬 Chat Handler"]:::fn
         FN_SEARCH["🔎 Grants Search"]:::fn
@@ -373,7 +373,7 @@ Grant_Assistant/
 ├── amplify/                  # AWS Amplify Gen2 backend (TypeScript CDK)
 │   ├── auth/                 # Cognito authentication configuration
 │   ├── data/                 # GraphQL schema and DynamoDB table definitions
-│   ├── functions/            # Lambda implementations (Python 3.14 / Node.js 22) + test_handler.py suites
+│   ├── functions/            # Lambda implementations (Python 3.14 / Node.js 24) + test_handler.py suites
 │   ├── custom/               # Custom CDK stacks (AgentCore, OpenSearch, prompts, seeder)
 │   │   └── deployment.ts     # Per-deployment id + dev/prod config used by every stack
 │   └── backend.ts            # Main backend configuration entry point
@@ -394,7 +394,7 @@ Grant_Assistant/
 
 | Path | Description |
 |------|-------------|
-| `amplify/functions/` | Grants search, KB management, proposal generation, chat handler — app functions on **Python 3.14**, agent-config on **Node.js 22** |
+| `amplify/functions/` | Grants search, KB management, proposal generation, chat handler — app functions on **Python 3.14**, agent-config on **Node.js 24** |
 | `amplify/custom/agentcore-stack.ts` | Five AgentCore agents with least-privilege IAM and AgentCore log-group scoping |
 | `bc/` | AgentCore agent runtime code (proposal generation, evaluator, converters) |
 | `bc/common/sources/` | The only code that talks to external grant databases; add a connector here to add a source — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
